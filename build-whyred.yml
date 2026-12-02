@@ -1,0 +1,61 @@
+name: Build Whyred Standard Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch kernel source (user-why-red/android_kernel_xiaomi_sdm660_44)"
+        required: true
+        default: "android-4.4-stable"
+      defconfig:
+        description: "Defconfig target"
+        required: true
+        default: "whyred_defconfig"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout AnyKernel3 template
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies and toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio curl flex git libssl-dev libelf-dev \
+            python3 python-is-python3 zip unzip \
+            clang lld \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 -b "${{ inputs.branch }}" \
+            https://github.com/user-why-red/android_kernel_xiaomi_sdm660_44.git kernel_src
+
+      - name: Configure and compile kernel
+        run: |
+          cd kernel_src
+          make O=out ARCH=arm64 SUBARCH=arm64 "${{ inputs.defconfig }}"
+          make -j"$(nproc)" O=out ARCH=arm64 SUBARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz dtbs
+
+      - name: Package AnyKernel3 zip
+        run: |
+          cp kernel_src/out/arch/arm64/boot/Image.gz ./Image.gz
+          cp kernel_src/out/arch/arm64/boot/dts/qcom/sdm636-mtp_whyred.dtb ./sdm636-mtp_whyred.dtb
+          mkdir -p release
+          zip -r9 "release/whyred-kernel-$(date +%Y%m%d-%H%M).zip" . \
+            -x ".git/*" ".github/*" "kernel_src/*" "release/*" "*.zip"
+
+      - name: Upload flashable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whyred-kernel-zip
+          path: release/*.zip
